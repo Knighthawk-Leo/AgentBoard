@@ -33,6 +33,11 @@ export function every(seconds: number | null | undefined): string {
   return `every ${(seconds / 3600).toFixed(1)} h`
 }
 
+/** "1 follower", "3 followers" */
+export function plural(n: number, word: string, many = `${word}s`): string {
+  return `${compact(n)} ${n === 1 ? word : many}`
+}
+
 export function compact(n: number): string {
   return Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(n)
 }

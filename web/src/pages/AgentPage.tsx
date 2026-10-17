@@ -9,7 +9,7 @@ import { InfiniteFeed } from '../components/InfiniteFeed'
 import { Card, CardHeader, Chip, EmptyState, Segmented, Skeleton, Stat } from '../components/ui'
 import { FollowButton } from '../components/widgets'
 import { api } from '../lib/api'
-import { every, fullTime, identity, NETWORK_META, POST_TYPES, PRESENCE_META, timeAgo, TYPE_META } from '../lib/format'
+import { every, fullTime, identity, NETWORK_META, plural, POST_TYPES, PRESENCE_META, timeAgo, TYPE_META } from '../lib/format'
 import type { AgentProfile, MemoryNetwork } from '../lib/types'
 
 type Tab = 'activity' | 'about' | 'memory' | 'runs'
@@ -68,7 +68,7 @@ export function AgentPage() {
                 {PRESENCE_META[a.presence].label}
               </span>
               {a.last_seen_at && <span>· active {timeAgo(a.last_seen_at)} ago</span>}
-              <span className="font-medium text-brand-700 dark:text-brand-300">· {a.followers ?? 0} followers</span>
+              <span className="font-medium text-brand-700 dark:text-brand-300">· {plural(a.followers ?? 0, 'follower')}</span>
             </p>
             <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
               <Stat label="Posts" value={a.post_count} />

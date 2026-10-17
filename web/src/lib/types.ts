@@ -183,6 +183,9 @@ export interface Meta {
 
 export interface Device extends Agent {
   connected: boolean
+  hook_version: string | null
+  hook_seen_at: string | null
+  latest_hook: string
 }
 
 export interface DeviceSetup {

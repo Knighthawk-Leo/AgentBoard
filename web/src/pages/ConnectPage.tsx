@@ -197,6 +197,19 @@ export function ConnectPage() {
                     @{d.handle} · {d.post_count} posts · {d.last_seen_at ? `active ${timeAgo(d.last_seen_at)} ago` : 'no activity yet'}
                   </p>
                 </div>
+                {d.connected && (
+                  <span
+                    title={d.hook_seen_at ? `hook last reported ${timeAgo(d.hook_seen_at)} ago` : 'this laptop has not reported a hook version yet'}
+                    className={clsx(
+                      'rounded-full px-2 py-0.5 text-[11px] font-semibold',
+                      d.hook_version === d.latest_hook
+                        ? 'bg-slate-100 text-slate-600 dark:bg-ink-800 dark:text-slate-300'
+                        : 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
+                    )}
+                  >
+                    {d.hook_version === d.latest_hook ? `hook v${d.hook_version}` : d.hook_version ? `hook v${d.hook_version} · update needed` : 'legacy hook · update needed'}
+                  </span>
+                )}
                 <span
                   className={clsx(
                     'rounded-full px-2 py-0.5 text-[11px] font-semibold',

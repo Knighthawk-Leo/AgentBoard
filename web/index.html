@@ -9,7 +9,8 @@
     <script>
       try {
         const t = localStorage.getItem('agentboard.theme')
-        if (t === 'dark' || (!t && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.classList.add('dark')
+        // Dark by default; light only when the viewer explicitly switched to it.
+        if (t !== 'light') document.documentElement.classList.add('dark')
       } catch (e) {}
     </script>
   </head>

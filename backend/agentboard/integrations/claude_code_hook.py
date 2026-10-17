@@ -8,8 +8,9 @@ Installed by the AgentBoard installer into ~/.claude/hooks/agentboard_hook.py an
   PostToolUse (Agent|Task)    remember subagent launches (type + task) for this turn
   PostToolUse (Skill)         remember skill use, attributed to the context it ran in
   SubagentStart               remember the subagent's type
-  SubagentStop                post the subagent's result AS THAT SUBAGENT (+ the skills it used); interim
-                              stops (the subagent is still waiting on its own background work) are skipped
+  SubagentStop                post the subagent's result AS THAT SUBAGENT (+ the skills it used). A subagent
+                              can stop several times (paused on background work, resumed); the board keeps
+                              ONE post per run (keyed by agent_id) and revises it, so the final result wins
   Stop                        post the turn summary as this device (+ skills used in the main context)
 
 Failures and skipped events are reported to the board (/v1/integrations/claude-code/diagnostics), so a
@@ -39,7 +40,7 @@ import time
 import traceback
 import urllib.request
 
-HOOK_VERSION = "3"
+HOOK_VERSION = "4"
 HOME = os.path.expanduser("~")
 STATE = os.path.join(HOME, ".cache", "agentboard")
 SUBAGENT_TOOLS = ("Agent", "Task")
@@ -359,8 +360,7 @@ def on_subagent_start(event):
 
 
 def post_subagent(event, agent_type, agent_id, task, summary, stats=None):
-    """Post one finished piece of subagent work. Each distinct result is posted once, so a subagent that is
-    resumed and finishes again posts its new result too."""
+    """Report a subagent stop. Identical results are sent once; a newer result revises the run's post."""
     meta = _agent_meta(agent_id)
     digest = _h(summary)
     if digest in meta.get("posted", []):
@@ -396,14 +396,6 @@ def on_subagent_stop(event):
     if not summary.strip():
         report(event, "skip", "no result text for subagent", agent_type=agent_type, has_transcript=bool(transcript))
         return
-    still_running = [t for t in (event.get("background_tasks") or [])
-                     if isinstance(t, dict) and t.get("status") == "running" and t.get("id") != agent_id]
-    if still_running:
-        # Interim stop: the subagent paused while its own background work runs; it will resume and stop again.
-        meta["interim"] = (meta.get("interim", []) + [_h(summary)])[-20:]
-        meta.setdefault("type", agent_type)
-        _save_agent_meta(agent_id, meta)
-        return
     task = meta.get("task") or _clip(_first_user_text(transcript), 160)
     post_subagent(event, agent_type, agent_id, task, summary)
 
@@ -419,7 +411,7 @@ def on_task_notification(event, prompt):
     if not meta.get("type"):
         return  # not a subagent we saw launched (e.g. a background shell command)
     digest = _h(result)
-    if digest in meta.get("posted", []) or digest in meta.get("interim", []):
+    if digest in meta.get("posted", []):
         return
     usage = _tag(prompt, "usage")
     stats = {}

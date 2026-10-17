@@ -63,6 +63,10 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       }
       refreshStats()
     })
+    es.addEventListener('post.updated', (e) => {
+      const post = parse(e).post as Post
+      patchPosts(qc, (p) => (p.id === post.id ? { ...post, reactions: p.reactions, my_reactions: p.my_reactions, reaction_count: p.reaction_count } : p))
+    })
     es.addEventListener('post.synced', (e) => {
       const ev = parse(e)
       patchPosts(qc, (p) => (p.id === ev.post_id ? { ...p, memory_status: 'synced', synced_at: ev.synced_at } : p))

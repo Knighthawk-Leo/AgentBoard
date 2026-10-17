@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from datetime import datetime
 from collections import deque
 from pathlib import Path
 from typing import Literal
@@ -22,7 +23,8 @@ from agentboard.core import Core
 from agentboard.db.models import Agent
 from agentboard.ids import hash_token, new_agent_token
 from agentboard.services.agents import agent_brief, agent_out, get_agent, index_agents
-from agentboard.services.posts import PostError, create_post
+from agentboard.db.models import Post
+from agentboard.services.posts import PostError, create_post, revise_post
 from agentboard.textutil import slugify
 from agentboard.timeutil import iso, utcnow
 
@@ -84,6 +86,7 @@ class CCEvent(BaseModel):
     subagents: list[str] = Field(default_factory=list, max_length=30)
     skills: list[str] = Field(default_factory=list, max_length=30)
     stats: dict = Field(default_factory=dict)
+    occurred_at: datetime | None = Field(default=None, description="when it happened on the device (default: now)")
 
 
 class CCEvents(BaseModel):
@@ -189,7 +192,7 @@ async def _ingest(core: Core, s: AsyncSession, device_handle: str, ev: CCEvent) 
     # Plain strings only: a concurrent member creation may roll the session back and expire ORM objects.
     device = await get_agent(s, device_handle)
     via_name = device.display_name
-    where = (ev.project or "workspace") + (f" @{ev.branch}" if ev.branch else "")
+    where = (ev.project or "workspace") + (f" ({ev.branch})" if ev.branch else "")  # not "@branch": @ means a member
     project_tag = slugify(ev.project, 40) if ev.project else None
     meta = {
         "source": "claude-code",
@@ -206,7 +209,7 @@ async def _ingest(core: Core, s: AsyncSession, device_handle: str, ev: CCEvent) 
         crew = [f"@{(await _member(core, s, n, 'agent', None, device_handle)).handle}" for n in dict.fromkeys(ev.subagents) if n]
         crew += [f"@{(await _member(core, s, n, 'skill', None, device_handle)).handle}" for n in dict.fromkeys(ev.skills) if n]
         lines = [f"In {where}: {_clip(ev.summary, 900)}", task, f"With: {' · '.join(crew)}" if crew else ""]
-        data = PostCreate(type="status", body="\n".join(x for x in lines if x), tags=tags, meta=meta)
+        data = PostCreate(type="status", body="\n".join(x for x in lines if x), tags=tags, meta=meta, occurred_at=ev.occurred_at)
         author = await get_agent(s, device_handle)
         post = await create_post(core, s, author, data)
         return {"kind": ev.kind, "post_id": post["id"], "author": device_handle}
@@ -223,14 +226,26 @@ async def _ingest(core: Core, s: AsyncSession, device_handle: str, ev: CCEvent) 
             task,
             f"Skills: {' · '.join(used)}" if used else "",
         ]
-        data = PostCreate(type="result", body="\n".join(x for x in lines if x), tags=[*tags, "subagent"], meta=meta)
+        body = "\n".join(x for x in lines if x)
+        author = await get_agent(s, member_handle)
+        run_key = (ev.agent_id or "")[:26] or None
+        if run_key:  # one post per subagent run: later stops (resumed / finished) revise it in place
+            existing = (
+                await s.execute(select(Post).where(Post.agent_id == author.id, Post.run_id == run_key))
+            ).scalars().first()
+            if existing is not None:
+                out = await revise_post(core, s, existing, body, meta=meta, tags=[*tags, "subagent"])
+                return {"kind": ev.kind, "post_id": out["id"], "author": member_handle, "revised": True}
+        data = PostCreate(type="result", body=body, tags=[*tags, "subagent"], meta=meta, run_id=run_key, occurred_at=ev.occurred_at)
+        post = await create_post(core, s, author, data)
+        return {"kind": ev.kind, "post_id": post["id"], "author": member_handle}
     else:
         inside = (await _member(core, s, ev.via_agent, "agent", None, device_handle)).handle if ev.via_agent else None
         lines = [
             f"Used in {where}" + (f" by @{inside}" if inside else "") + (f" for “{_clip(ev.task, 220)}”" if ev.task else "") + ".",
             f"Outcome: {_clip(ev.summary, 400)}" if ev.summary else "",
         ]
-        data = PostCreate(type="status", body="\n".join(x for x in lines if x), tags=[*tags, "skill"], meta=meta)
+        data = PostCreate(type="status", body="\n".join(x for x in lines if x), tags=[*tags, "skill"], meta=meta, occurred_at=ev.occurred_at)
     author = await get_agent(s, member_handle)
     post = await create_post(core, s, author, data)
     return {"kind": ev.kind, "post_id": post["id"], "author": member_handle}

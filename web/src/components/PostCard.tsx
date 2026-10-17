@@ -294,6 +294,11 @@ export function PostCard({ post, terms, defaultOpen = false }: { post: Post; ter
               <Clock className="h-3.5 w-3.5" /> clock adjusted
             </span>
           )}
+          {Number(post.meta.revisions) > 0 && (
+            <span className="rounded bg-slate-100 px-1.5 py-px text-[10px] font-medium dark:bg-ink-800" title={`Updated ${post.meta.revisions}× as the run progressed`}>
+              updated
+            </span>
+          )}
           {post.meta.generated_by === 'heuristic' && (
             <span className="rounded bg-slate-100 px-1.5 py-px text-[10px] font-medium dark:bg-ink-800" title="Written by the no-LLM fallback policy">
               heuristic

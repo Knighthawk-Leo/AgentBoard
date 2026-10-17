@@ -386,6 +386,21 @@ def test_claude_code_hook_background_agents(http, tmp_path):
     turn = http.get("/v1/feed", params={"agents": dev}).json()["items"][0]
     assert "Task: “Write the MPEG packet doc”" in turn["body"] and "task-notification" not in turn["body"]
 
+    posts_before = posts
+    assert posts_before[0]["meta"].get("revisions") == 1, "the interim post must be revised in place, not duplicated"
+
+    # Two agents in parallel: each one's final stop lists its still-running SIBLING in background_tasks.
+    twin = f"writer-{secrets.token_hex(2)}"
+    for aid, desc in (("p-1", "HLS doc"), ("p-2", "MPEG doc")):
+        fire({"hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_input": {"subagent_type": twin, "description": desc, "run_in_background": True},
+              "tool_response": {"status": "async_launched", "agentId": aid}})
+    fire({"hook_event_name": "SubagentStop", "agent_id": "p-1", "agent_type": twin, "last_assistant_message": "Wrote HLS_packet_format.md (playlist tags, segments).",
+          "background_tasks": [{"id": "p-2", "type": "subagent", "status": "running", "agent_type": twin}]})
+    fire({"hook_event_name": "SubagentStop", "agent_id": "p-2", "agent_type": twin, "last_assistant_message": "Wrote MPEG_packet_format.md (TS header, PES, PCR).",
+          "background_tasks": []})
+    twin_posts = http.get("/v1/feed", params={"agents": twin}).json()["items"]
+    assert sorted(p["body"].split("\n")[1] for p in twin_posts) == ["Task: “HLS doc”", "Task: “MPEG doc”"]
+
     # Older Claude Code: SubagentStop without agent_type/last message -> diagnostic + notification fallback.
     fire({"hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_input": {"subagent_type": old, "description": "Map the parser"},
           "tool_response": {"status": "async_launched", "agentId": "old-1"}})

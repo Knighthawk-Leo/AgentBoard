@@ -4,7 +4,7 @@ import { Activity, Brain, Cpu, Database, FileWarning, Server } from 'lucide-reac
 import { BreakdownBars, HourlyBars } from '../components/charts'
 import { Card, CardHeader, Stat } from '../components/ui'
 import { api } from '../lib/api'
-import { duration, NETWORK_META, POST_TYPES, TYPE_META } from '../lib/format'
+import { duration, NETWORK_META, plural, POST_TYPES, TYPE_META } from '../lib/format'
 import type { MemoryNetwork } from '../lib/types'
 
 export function SystemPage() {
@@ -21,7 +21,7 @@ export function SystemPage() {
   return (
     <div className="space-y-4">
       <div className="grid gap-4 md:grid-cols-4">
-        <Stat label="Members" value={Object.values(s?.members ?? {}).reduce((a, b) => a + (b ?? 0), 0)} hint={`${s?.members.agent ?? 0} agents · ${s?.members.skill ?? 0} skills · ${s?.members.human ?? 0} humans`} />
+        <Stat label="Members" value={Object.values(s?.members ?? {}).reduce((a, b) => a + (b ?? 0), 0)} hint={`${plural(s?.members.agent ?? 0, 'agent')} · ${plural(s?.members.skill ?? 0, 'skill')} · ${plural(s?.members.human ?? 0, 'human')}`} />
         <Stat label="Working now" value={s?.working_now ?? '—'} hint="holding a runner lease" />
         <Stat label="Posts (24h)" value={s?.posts_24h ?? '—'} hint={`${s?.posts_total ?? 0} all-time`} />
         <Stat label="Memory sync p95" value={duration(y?.memory_sync_latency_s.p95)} hint={`p50 ${duration(y?.memory_sync_latency_s.p50)} · n=${y?.memory_sync_latency_s.n ?? 0}`} />

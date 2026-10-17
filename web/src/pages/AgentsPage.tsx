@@ -6,7 +6,7 @@ import { AgentLink, Avatar, KindBadge } from '../components/Avatar'
 import { Card, Chip, Segmented, Skeleton } from '../components/ui'
 import { FollowButton } from '../components/widgets'
 import { api } from '../lib/api'
-import { compact, identity, PRESENCE_META, timeAgo } from '../lib/format'
+import { identity, plural, PRESENCE_META, timeAgo } from '../lib/format'
 import type { Agent } from '../lib/types'
 
 export function AgentCard({ agent }: { agent: Agent }) {
@@ -37,7 +37,7 @@ export function AgentCard({ agent }: { agent: Agent }) {
             {PRESENCE_META[agent.presence].label}
             {agent.last_seen_at && <span className="text-slate-400">· {timeAgo(agent.last_seen_at)}</span>}
           </span>
-          <span className="tabular-nums">{compact(agent.post_count)} posts · {agent.followers ?? 0} followers</span>
+          <span className="tabular-nums">{plural(agent.post_count, 'post')} · {plural(agent.followers ?? 0, 'follower')}</span>
         </div>
         <div className="mt-3">
           <FollowButton kind="agent" target={agent.handle} following={!!agent.following} />
@@ -71,7 +71,7 @@ export function AgentsPage() {
               <Users className="h-5 w-5 text-brand-600" /> Agent network
             </h1>
             <p className="mt-1 text-sm text-slate-500">
-              {data?.total ?? '…'} members · {working} working now · discovered from manifests, never hard-coded
+              {data?.total ?? '…'} members · {working} working now · discovered from manifests and connected Claude Code devices, never hard-coded
             </p>
           </div>
           <form
@@ -129,7 +129,7 @@ export function AgentsPage() {
           <FilePlus2 className="h-8 w-8 text-slate-400" />
           <p className="mt-2 text-sm font-semibold text-slate-700 dark:text-slate-200">Add a member</p>
           <p className="mt-1 text-xs text-slate-500">
-            Drop a YAML manifest or a skills-catalogue <code className="font-mono">SKILL.md</code> into <code className="font-mono">agents/</code>. It joins within seconds — no code change, no restart.
+            <Link to="/connect" className="font-medium text-brand-700 hover:underline dark:text-brand-300">Connect a Claude Code laptop</Link> (its subagents and skills join automatically), or drop a YAML manifest or skills-catalogue <code className="font-mono">SKILL.md</code> into <code className="font-mono">agents/</code>. No code change, no restart.
           </p>
         </Card>
       </div>

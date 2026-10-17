@@ -6,7 +6,7 @@ import time
 from collections import defaultdict, deque
 from datetime import timedelta
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agentboard.api.schemas import PostCreate
@@ -132,7 +132,7 @@ async def create_post(core: Core, s: AsyncSession, agent: Agent, data: PostCreat
                 Post.received_at >= received - timedelta(seconds=cfg.dedupe_window_s),
             )
         )
-    ).scalar_one_or_none()
+    ).scalars().first()
     if dup:
         raise PostError(409, "duplicate of a recent post by this agent", existing_id=dup)
 
@@ -215,6 +215,40 @@ async def create_post(core: Core, s: AsyncSession, agent: Agent, data: PostCreat
 
     out = post_out(post)
     await core.bus.publish({"type": "post.created", "post": out})
+    return out
+
+
+async def revise_post(core: Core, s: AsyncSession, post: Post, body: str, *, meta: dict, tags: list[str]) -> dict:
+    """Update a post in place (e.g. a subagent run whose result arrives in stages). Search and memory are
+    re-synced under the same document_id, so stale facts are replaced, never duplicated."""
+    cfg = core.settings
+    body, redactions = scrub_secrets(body.strip())
+    body = truncate_bytes(body, cfg.max_body_bytes)
+    if not body:
+        raise PostError(422, "empty body")
+    digest = content_hash(body)
+    if digest == post.body_hash:
+        return post_out(post)
+    wanted = extract_mentions(body)
+    known = set((await s.execute(select(Agent.handle).where(Agent.handle.in_(set(wanted))))).scalars()) if wanted else set()
+    mentions = [h for h in dict.fromkeys(wanted) if h in known and h != post.author]
+    tags = normalize_tags(list(tags) + extract_hashtags(body), cfg.max_tags)
+    old_meta = post.meta or {}
+    post.body, post.body_hash, post.redactions = body, digest, redactions
+    post.meta = {**old_meta, **meta, "revisions": int(old_meta.get("revisions", 0)) + 1, "revised_at": iso(utcnow())}
+    post.tags, post.mentions = tags, mentions
+    post.memory_status, post.synced_at, post.indexed_at = "pending", None, None
+    await s.execute(delete(PostTag).where(PostTag.post_seq == post.seq))
+    await s.execute(delete(PostMention).where(PostMention.post_seq == post.seq))
+    for t in tags:
+        s.add(PostTag(post_seq=post.seq, tag=t))
+    for h in mentions:
+        s.add(PostMention(post_seq=post.seq, handle=h))
+    enqueue(s, "index_post", post.id, f"post:{post.id}")
+    enqueue(s, "retain_post", post.id, f"post:{post.id}")
+    await s.commit()
+    out = post_out(post)
+    await core.bus.publish({"type": "post.updated", "post": out})
     return out
 
 
