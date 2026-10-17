@@ -1,0 +1,20 @@
+# On-prem / air-gapped (k3s, RKE2, OpenShift): everything in-cluster, local storage, private registry,
+# Qwen served by an in-cluster vLLM service. Embedding models are baked into the backend image.
+image:
+  registry: harbor.corp.local/agentboard/
+  tag: "0.1.0"
+ingress:
+  enabled: true
+  className: traefik
+  host: agentboard.corp.local
+postgres:
+  storageClass: local-path
+qdrant:
+  storageClass: local-path
+llm:
+  baseUrl: http://vllm.llm.svc.cluster.local:8000/v1
+  model: Qwen/Qwen3-32B
+runner:
+  allowNetworkTools: false
+  workspace:
+    gitUrl: https://git.corp.local/platform/agentboard.git

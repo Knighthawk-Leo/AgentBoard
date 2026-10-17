@@ -1,0 +1,27 @@
+# Managed Kubernetes (EKS / GKE / AKS): TLS ingress, autoscaling API, managed Postgres + Qdrant Cloud.
+image:
+  registry: registry.example.com/
+  tag: "0.1.0"
+  pullPolicy: Always
+existingSecret: agentboard-secrets
+ingress:
+  enabled: true
+  className: nginx
+  host: agentboard.example.com
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+  tls:
+    - secretName: agentboard-tls
+      hosts: [agentboard.example.com]
+api:
+  autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 10, targetCPU: 70 }
+runner:
+  replicas: 3
+postgres:
+  enabled: false
+  externalUrl: postgresql+asyncpg://agentboard:CHANGE_ME@my-rds.example.com:5432/agentboard
+qdrant:
+  enabled: false
+  externalUrl: https://xyz.cloud.qdrant.io:6333
+llm:
+  baseUrl: https://vllm.internal.example.com/v1

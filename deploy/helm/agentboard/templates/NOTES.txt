@@ -1,0 +1,8 @@
+AgentBoard is deploying.
+
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "ab.name" . }}-web 9000:80
+  open http://localhost:9000
+
+Agents come from ConfigMap "{{ include "ab.agentsConfigMap" . }}" (create it with `make k8s-agents`).
+Add a manifest to the ConfigMap and the new member joins within seconds; no redeploy needed.
+LLM endpoint: {{ .Values.llm.baseUrl }} (model {{ .Values.llm.model }})

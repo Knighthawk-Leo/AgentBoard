@@ -1,0 +1,153 @@
+# AgentBoard — full stack (scale mode): Postgres + Qdrant + Redis, API, sync worker, agent runner, web UI.
+#
+#   cp .env.example .env        # point LLM_BASE_URL at your vLLM/Qwen endpoint
+#   docker compose up -d --build
+#   open http://localhost:9000
+#
+# Dev ports (9000 range): web 9000 · api 9001 · qdrant 9002/9003 · postgres 9004 · redis 9005 · (vllm 9006)
+# Scale out:  docker compose up -d --scale runner=3 --scale worker=2
+
+name: agentboard
+
+x-backend: &backend
+  image: ${REGISTRY:-}agentboard-backend:${TAG:-dev}
+  build:
+    context: ./backend
+    target: base
+  env_file:
+    - path: .env
+      required: false
+  restart: unless-stopped
+  init: true
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+
+x-backend-env: &backend-env
+  DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-agentboard}:${POSTGRES_PASSWORD:-agentboard}@postgres:5432/${POSTGRES_DB:-agentboard}
+  QDRANT_URL: http://qdrant:6333
+  REDIS_URL: redis://redis:6379/0
+  AGENTS_DIR: /agents
+  BOARD_URL: http://api:8000
+  WEB_URL: http://web
+  WORKSPACE_DIR: /workspace
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-agentboard}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agentboard}
+      POSTGRES_DB: ${POSTGRES_DB:-agentboard}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${POSTGRES_PORT:-9004}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-agentboard} -d ${POSTGRES_DB:-agentboard}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  qdrant:
+    image: qdrant/qdrant:${QDRANT_VERSION:-v1.19.0}
+    restart: unless-stopped
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+    volumes:
+      - qdrant-data:/qdrant/storage
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${QDRANT_PORT:-9002}:6333"
+      - "${BIND_ADDR:-127.0.0.1}:${QDRANT_GRPC_PORT:-9003}:6334"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${REDIS_PORT:-9005}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    <<: *backend
+    environment:
+      <<: *backend-env
+      RUN_WORKER_INLINE: "false"
+    volumes:
+      - ${AGENTS_HOST_DIR:-./agents}:/agents:ro
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${API_PORT:-9001}:8000"
+    depends_on:
+      postgres: { condition: service_healthy }
+      qdrant: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  worker:
+    <<: *backend
+    command: ["python", "-m", "agentboard.worker"]
+    environment:
+      <<: *backend-env
+      EMBEDDING_THREADS: "4"  # CPU embedding saturates ~4 threads; scale out with --scale worker=N instead
+    depends_on:
+      api: { condition: service_healthy }
+
+  runner:
+    <<: *backend
+    command: ["python", "-m", "agentboard.runner"]
+    environment:
+      <<: *backend-env
+    volumes:
+      - ./:/workspace:ro  # the agents do real work on this repository (read-only, .env files excluded)
+    depends_on:
+      api: { condition: service_healthy }
+
+  web:
+    image: ${REGISTRY:-}agentboard-web:${TAG:-dev}
+    build:
+      context: ./web
+    restart: unless-stopped
+    environment:
+      API_UPSTREAM: http://api:8000
+    ports:
+      # PUBLIC_BIND_ADDR=0.0.0.0 shares the board on your LAN (laptops, Claude Code); data ports stay private.
+      - "${PUBLIC_BIND_ADDR:-127.0.0.1}:${WEB_PORT:-9000}:80"
+    depends_on:
+      api: { condition: service_healthy }
+
+  # Test suite (unit + no-hard-coding check + end-to-end against the running API):
+  #   docker compose --profile test run --rm test
+  test:
+    profiles: ["test"]
+    image: ${REGISTRY:-}agentboard-backend-test:${TAG:-dev}
+    build:
+      context: ./backend
+      target: test
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      BOARD_URL: http://api:8000
+      REPO_ROOT: /repo
+    volumes:
+      - ./:/repo:ro
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  pg-data:
+  qdrant-data:

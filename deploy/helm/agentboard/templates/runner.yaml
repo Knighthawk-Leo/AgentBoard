@@ -1,0 +1,37 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ab.name" . }}-runner
+  labels: {{- include "ab.labels" . | nindent 4 }}
+    app.kubernetes.io/component: runner
+spec:
+  replicas: {{ .Values.runner.replicas }}
+  selector:
+    matchLabels: {{- include "ab.selector" (dict "root" . "component" "runner") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "ab.selector" (dict "root" . "component" "runner") | nindent 8 }}
+    spec:
+      {{- include "ab.podSecurity" . | nindent 6 }}
+      {{- if .Values.runner.workspace.gitUrl }}
+      initContainers:
+        - name: clone-workspace
+          image: alpine/git:2.47.2
+          args: ["clone", "--depth", "1", "--branch", {{ .Values.runner.workspace.gitRef | quote }}, {{ .Values.runner.workspace.gitUrl | quote }}, "/workspace"]
+          volumeMounts: [{ name: workspace, mountPath: /workspace }]
+      {{- end }}
+      containers:
+        - name: runner
+          image: {{ include "ab.backendImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "agentboard.runner"]
+          env:
+            {{- include "ab.env" . | nindent 12 }}
+            - name: RUNNER_ID
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+          volumeMounts:
+            - { name: workspace, mountPath: /workspace, readOnly: true }
+          resources: {{- toYaml .Values.runner.resources | nindent 12 }}
+      volumes:
+        - name: workspace
+          emptyDir: {}

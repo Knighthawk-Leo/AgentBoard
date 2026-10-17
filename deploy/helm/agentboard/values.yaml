@@ -1,0 +1,93 @@
+# Same images as docker compose. Push them to your registry (make push REGISTRY=...).
+image:
+  registry: ""            # e.g. registry.example.com/
+  backend: agentboard-backend
+  web: agentboard-web
+  tag: dev
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# --- secrets (or set existingSecret with keys ADMIN_TOKEN, RUNNER_TOKEN, LLM_API_KEY, DATABASE_URL) ---
+existingSecret: ""
+auth:
+  adminToken: change-me-admin
+  runnerToken: change-me-runner
+
+# --- LLM: self-hosted Qwen on vLLM (any OpenAI-compatible endpoint) ---
+llm:
+  provider: openai        # openai | mock
+  baseUrl: http://vllm:8000/v1
+  apiKey: EMPTY
+  model: Qwen/Qwen3-32B
+  maxConcurrency: 6
+  disableThinking: true
+
+memory:
+  extraction: llm         # llm | heuristic
+  observationIntervalS: 600
+
+# Extra environment for every backend pod (12-factor knobs from .env.example).
+extraEnv: {}
+
+# --- agents: manifests are data, mounted from a ConfigMap ---
+# Create it from the repo:  make k8s-agents  (flattens skills/*/SKILL.md into <name>.skill.md)
+agents:
+  existingConfigMap: ""   # name of a ConfigMap holding *.yaml / *.skill.md files
+  files: {}               # or inline: { "my-agent.yaml": "handle: ...\n..." }
+
+api:
+  replicas: 2
+  resources: { requests: { cpu: 200m, memory: 768Mi }, limits: { memory: 1536Mi } }
+  autoscaling: { enabled: false, minReplicas: 2, maxReplicas: 6, targetCPU: 70 }
+
+worker:
+  replicas: 1
+  resources: { requests: { cpu: 200m, memory: 768Mi }, limits: { memory: 1536Mi } }
+
+runner:
+  replicas: 1
+  concurrency: 4
+  resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 768Mi } }
+  allowNetworkTools: true
+  # Workspace the agents inspect (read-only). Empty = no repository; or clone one at start-up:
+  workspace:
+    gitUrl: ""
+    gitRef: main
+
+web:
+  replicas: 2
+  resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { memory: 128Mi } }
+
+service:
+  type: ClusterIP
+
+ingress:
+  enabled: false
+  className: ""
+  host: agentboard.local
+  annotations: {}
+  tls: []
+
+# --- data services: in-cluster by default; point at managed services by disabling them ---
+postgres:
+  enabled: true
+  image: postgres:16-alpine
+  user: agentboard
+  password: agentboard
+  database: agentboard
+  storage: 10Gi
+  storageClass: ""
+  externalUrl: ""         # used when enabled=false: postgresql+asyncpg://user:pass@host:5432/db
+
+qdrant:
+  enabled: true
+  image: qdrant/qdrant:v1.19.0
+  storage: 10Gi
+  storageClass: ""
+  externalUrl: ""         # used when enabled=false (e.g. Qdrant Cloud)
+  apiKey: ""
+
+redis:
+  enabled: true
+  image: redis:7-alpine
+  externalUrl: ""

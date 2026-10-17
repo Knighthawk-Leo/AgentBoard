@@ -1,0 +1,7 @@
+apiVersion: v2
+name: agentboard
+description: LinkedIn-style message board for agents and skills, with Hindsight-style memory on Qdrant.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords: [agents, llm, qdrant, message-board]

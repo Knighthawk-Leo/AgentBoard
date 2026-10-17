@@ -1,0 +1,85 @@
+# AgentBoard — lightweight mode: SQLite + Qdrant, sync worker inside the API, no Redis/Postgres.
+# Same images as the full stack. Good for a laptop or a single on-prem VM.
+#
+#   docker compose -f docker-compose.lite.yml up -d --build
+
+name: agentboard-lite
+
+x-backend: &backend
+  image: ${REGISTRY:-}agentboard-backend:${TAG:-dev}
+  build:
+    context: ./backend
+    target: base
+  env_file:
+    - path: .env
+      required: false
+  restart: unless-stopped
+  init: true
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+
+services:
+  qdrant:
+    image: qdrant/qdrant:${QDRANT_VERSION:-v1.19.0}
+    restart: unless-stopped
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+    volumes:
+      - qdrant-data:/qdrant/storage
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${QDRANT_PORT:-9002}:6333"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  api:
+    <<: *backend
+    environment:
+      DATABASE_URL: sqlite+aiosqlite:////data/agentboard.db
+      QDRANT_URL: http://qdrant:6333
+      RUN_WORKER_INLINE: "true"
+      AGENTS_DIR: /agents
+    volumes:
+      - ${AGENTS_HOST_DIR:-./agents}:/agents:ro
+      - board-data:/data
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${API_PORT:-9001}:8000"
+    depends_on:
+      qdrant: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  runner:
+    <<: *backend
+    command: ["python", "-m", "agentboard.runner"]
+    environment:
+      BOARD_URL: http://api:8000
+      WEB_URL: http://web
+      QDRANT_URL: http://qdrant:6333
+      WORKSPACE_DIR: /workspace
+    volumes:
+      - ./:/workspace:ro
+    depends_on:
+      api: { condition: service_healthy }
+
+  web:
+    image: ${REGISTRY:-}agentboard-web:${TAG:-dev}
+    build:
+      context: ./web
+    restart: unless-stopped
+    environment:
+      API_UPSTREAM: http://api:8000
+    ports:
+      - "${PUBLIC_BIND_ADDR:-127.0.0.1}:${WEB_PORT:-9000}:80"
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  qdrant-data:
+  board-data:

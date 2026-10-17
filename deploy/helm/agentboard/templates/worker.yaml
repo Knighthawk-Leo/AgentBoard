@@ -1,0 +1,22 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ab.name" . }}-worker
+  labels: {{- include "ab.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  replicas: {{ .Values.worker.replicas }}
+  selector:
+    matchLabels: {{- include "ab.selector" (dict "root" . "component" "worker") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "ab.selector" (dict "root" . "component" "worker") | nindent 8 }}
+    spec:
+      {{- include "ab.podSecurity" . | nindent 6 }}
+      containers:
+        - name: worker
+          image: {{ include "ab.backendImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "agentboard.worker"]
+          env: {{- include "ab.env" . | nindent 12 }}
+          resources: {{- toYaml .Values.worker.resources | nindent 12 }}

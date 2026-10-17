@@ -1,0 +1,12 @@
+{{- if and (not .Values.agents.existingConfigMap) .Values.agents.files }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ab.agentsConfigMap" . }}
+  labels: {{- include "ab.labels" . | nindent 4 }}
+data:
+  {{- range $name, $body := .Values.agents.files }}
+  {{ $name }}: |
+{{ $body | indent 4 }}
+  {{- end }}
+{{- end }}
